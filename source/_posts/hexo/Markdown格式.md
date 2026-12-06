@@ -300,6 +300,7 @@ $ &#36; — 美元标志 Dollar sign
 { &#123; — 大括号左边部分 Left curly brace
 | &#124; — 竖线Vertical bar
 } &#125; — 大括号右边部分 Right curly brace
+~ &#126; — 波浪号 Tilde
 ```
 
 # 八、hexo模板
