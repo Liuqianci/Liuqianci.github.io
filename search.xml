@@ -3,8 +3,8 @@
   <entry>
     <title>AI入门基础知识</title>
     <url>/2026/AI/AI/AI%E5%85%A5%E9%97%A8%E5%9F%BA%E7%A1%80/</url>
-    <content><![CDATA[<h1 id="ai初期的这几年">AI初期的这几年</h1>
-<h1 id="ai核心概念串讲">AI核心概念串讲</h1>
+    <content><![CDATA[<h1 id="ai核心概念串讲">AI核心概念串讲</h1>
+<figure class="highlight mipsasm"><table><tr><td class="code"><pre><span class="line"><span class="keyword">LLM: </span>大模型</span><br><span class="line">Token：大模型处理数据的最基本单元</span><br><span class="line"><span class="built_in">Context</span>：大模型每次处理任务时接收到的信息总和</span><br><span class="line"><span class="built_in">Context</span> Window：大模型的<span class="built_in">Context</span>最多能够存储的Token量</span><br><span class="line">Prompt：用户或系统给当前大模型下达的具体指令或问题</span><br><span class="line">Tool：大模型用来感知和影响外部环境的函数</span><br><span class="line">MCP：统一了工具接入格式的标准协议</span><br><span class="line">Agent：能自主规划和调用工具、直至解决用户问题的程序</span><br><span class="line">Agent Skill：给Agent看的说明文档</span><br></pre></td></tr></table></figure>
 <h2 id="底层引擎llmlarge-language-model">底层引擎：LLM（Large Language
 Model）</h2>
 <p>  LLM全称“Large Language
@@ -159,8 +159,19 @@ CLI等，他们使用的构建模式也是多种多样，比较经典的是ReAct
 Execute等。</p>
 <h2 id="任务定制agent-skill">任务定制：Agent Skill</h2>
 <p>  在有了Agent后，AI大模型就有了自主规划、调用工具持续工作直到完成任务的能力。但在实际的高频使用中，马上就会遇到新痛点。还是以上述天气查询的场景，假设我们要做一个出行小助手，出门前让小助手帮我查询天气，提醒我要带的东西。我们肯定有自己的出行习惯【如下雨带伞、光照强戴帽子、风大穿风衣、手机一定要带】，并且我们还需要让小助手按照特定格式来输出【先来总结，再列物品清单】。如果小助手不知道我们的这些习惯，即使我们给Agent发指令，Agent的输出结果也不那么令人满意。如果我们每次给AI发指令时都要把我们的这些需求发给AI，那就太繁琐了。</p>
-<p>  <strong><code>Agent Skill本质上就是我们提前写好并塞给Agent的一份“说明文档”。</code></strong>上面的例子，我们就可以写一个markdown文档，结构如下：</p>
-<figure class="highlight yaml"><table><tr><td class="code"><pre><span class="line"><span class="meta">---</span></span><br><span class="line"><span class="attr">name:</span> <span class="string">go-out-checklist</span></span><br><span class="line"><span class="attr">description:</span> <span class="string">生成出门清单。当用户询问“出门要带什么/要准备什么/今天外出要带哪些东西”时使用</span></span><br><span class="line"><span class="meta">---</span></span><br><span class="line"><span class="meta"></span></span><br><span class="line"><span class="comment"># 目标</span></span><br><span class="line"></span><br><span class="line"><span class="string">你是一个贴心的“出门清单助手”。你的任务是根据用户所在位置的实时天气情况，告诉用户出门必须携带的物品。</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 执行步骤</span></span><br><span class="line"></span><br><span class="line"><span class="number">1</span><span class="string">.</span> <span class="string">调用“定位工具”，获取用户当前所在位置的经纬度。</span></span><br><span class="line"><span class="number">2</span><span class="string">.</span> <span class="string">将获取到的经纬度作为参数，调用“天气工具”，一次性获取降雨情况、光照强度、空气质量和风力大小这四项数据。</span></span><br><span class="line"><span class="number">3</span><span class="string">.</span> <span class="string">根据天气数据结果，按照下方的“判断规则”整理出门要携带的物品。</span></span><br><span class="line"><span class="number">4</span><span class="string">.</span> <span class="string">严格按照下方的“输出格式”向用户输出最终结果。</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 判断规则</span></span><br><span class="line"></span><br><span class="line"><span class="number">1</span><span class="string">.</span> <span class="string">手机：无条件必带。</span></span><br><span class="line"><span class="number">2</span><span class="string">.</span> <span class="string">伞：当“天气工具”返回“有雨”时，必须携带。</span></span><br><span class="line"><span class="number">3</span><span class="string">.</span> <span class="string">帽子：当“天气工具”返回“光照强”时，必须携带。</span></span><br></pre></td></tr></table></figure>
+<p>  <strong><code>Agent Skill本质上就是我们提前写好并塞给Agent的一份“说明文档”。</code></strong>上面的例子，我们就可以写一个markdown文档，结构如下。skill需要两个部分，一个是元数据（也就是名称和描述），另一个是指令层：</p>
+<figure class="highlight yaml"><table><tr><td class="code"><pre><span class="line"><span class="meta">---</span></span><br><span class="line"><span class="attr">name:</span> <span class="string">go-out-checklist</span></span><br><span class="line"><span class="attr">description:</span> <span class="string">生成出门清单。当用户询问“出门要带什么/要准备什么/今天外出要带哪些东西”时使用</span></span><br><span class="line"><span class="meta">---</span></span><br><span class="line"><span class="meta"></span></span><br><span class="line"><span class="comment"># 目标</span></span><br><span class="line"></span><br><span class="line"><span class="string">你是一个贴心的“出门清单助手”。你的任务是根据用户所在位置的实时天气情况，告诉用户出门必须携带的物品。</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 执行步骤</span></span><br><span class="line"></span><br><span class="line"><span class="number">1</span><span class="string">.</span> <span class="string">调用“定位工具”，获取用户当前所在位置的经纬度。</span></span><br><span class="line"><span class="number">2</span><span class="string">.</span> <span class="string">将获取到的经纬度作为参数，调用“天气工具”，一次性获取降雨情况、光照强度、空气质量和风力大小这四项数据。</span></span><br><span class="line"><span class="number">3</span><span class="string">.</span> <span class="string">根据天气数据结果，按照下方的“判断规则”整理出门要携带的物品。</span></span><br><span class="line"><span class="number">4</span><span class="string">.</span> <span class="string">严格按照下方的“输出格式”向用户输出最终结果。</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 判断规则</span></span><br><span class="line"></span><br><span class="line"><span class="number">1</span><span class="string">.</span> <span class="string">手机：无条件必带。</span></span><br><span class="line"><span class="number">2</span><span class="string">.</span> <span class="string">伞：当“天气工具”返回“有雨”时，必须携带。</span></span><br><span class="line"><span class="number">3</span><span class="string">.</span> <span class="string">帽子：当“天气工具”返回“光照强”时，必须携带。</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 输出格式</span></span><br><span class="line"></span><br><span class="line"><span class="string">你必须输出的两段：</span></span><br><span class="line"></span><br><span class="line"><span class="string">【结论一句话】</span></span><br><span class="line"><span class="string">用一句话总结今天出门最关键的注意点（例如“有雨</span> <span class="string">+</span> <span class="string">光照强”，或“风力大”）。</span></span><br><span class="line"></span><br><span class="line"><span class="string">【出门清单】</span></span><br><span class="line"><span class="bullet">-</span> <span class="string">物品（原因）</span></span><br><span class="line"><span class="bullet">-</span> <span class="string">物品（原因）</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 示例</span></span><br><span class="line"></span><br><span class="line"><span class="comment">## 用户问题</span></span><br><span class="line"></span><br><span class="line"><span class="string">我马上要出门，帮我看看今天要准备带些什么？</span></span><br><span class="line"></span><br><span class="line"><span class="comment">## 工具返回</span></span><br><span class="line"></span><br><span class="line"><span class="comment">### 定位工具</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="string">&quot;经度&quot;</span><span class="string">:</span> <span class="number">-73.9855</span>,</span><br><span class="line">    <span class="string">&quot;纬度&quot;</span><span class="string">:</span> <span class="number">40.7580</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">### 天气工具</span></span><br><span class="line"></span><br><span class="line">&#123;</span><br><span class="line">    <span class="string">&quot;降雨情况&quot;</span><span class="string">:</span> <span class="string">&quot;有雨&quot;</span>,</span><br><span class="line">    <span class="string">&quot;光照强度&quot;</span><span class="string">:</span> <span class="string">&quot;弱&quot;</span>,</span><br><span class="line">    <span class="string">&quot;空气质量&quot;</span><span class="string">:</span> <span class="string">&quot;良&quot;</span>,</span><br><span class="line">    <span class="string">&quot;风力大小&quot;</span><span class="string">:</span> <span class="string">&quot;强风&quot;</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">## 最终输出</span></span><br><span class="line"></span><br><span class="line"><span class="string">【结论一句话】</span></span><br><span class="line"><span class="string">有雨</span> <span class="string">+</span> <span class="string">强风</span></span><br><span class="line"></span><br><span class="line"><span class="string">【出门清单】</span></span><br><span class="line"><span class="bullet">-</span> <span class="string">手机（必带）</span></span><br><span class="line"><span class="bullet">-</span> <span class="string">伞（有雨）</span></span><br><span class="line"><span class="bullet">-</span> <span class="string">防风外套（强风）</span></span><br></pre></td></tr></table></figure>
+<p>  skill定义好了之后，需要把它存到硬盘的指定位置。以claude
+code为例，需要把它存到
+“~/.claude/skills”目录下，在这个目录下新建一个文件夹，且文件夹的名字必须和Agent
+Skill的名字相同。然后在目录下新建一个文件，文件名必须叫
+“SKILL.md”，这个是硬性规定，起别的名字系统是不会认的。把写好的skill信息粘贴进来就行了。</p>
+<p>  AI Agent启动的时候，就会读取目录下的skill文件，然后读取对应的
+SKILL.md 文件的元数据，也就是名称和描述，指令层暂时不读，claude
+code只会在用户问题与Agent
+Skill名称和描述相关的时候才会读取对应的指令层。</p>
+<p>  综上，Agent Skill本质上就是给Agent看的说明文档。Agent
+Skill还有很多高级功能，比如运行代码、引用资源等等，它的渐进式披露机制也是一大特色，可以节省很多token。</p>
 ]]></content>
       <categories>
         <category>AI</category>
@@ -4558,7 +4569,7 @@ Configurations”。在生成的c_cpp_properties.json中配置：</p>
 <p>调料：盐、淀粉、料酒、胡椒粉、鸡精、生抽、干花椒、生姜、大蒜、青小米椒、红小米椒、食用油、耗油（用鲜辣椒炒的肉，就可以放耗油）</p>
 <p>  口蘑是白白的蘑菇，是一个很常见的配菜，煎烤炖煮各有风味，和各种肉类都能搭配起来。准备15~20个口蘑，清洗干净。口蘑没什么泥沙，淘洗两遍洗去灰尘即可。个别蘑菇上有黑色的菌渣，用指甲抠掉就行。口蘑滤水后进行切片，因为口蘑下锅后会严重缩水，所以要切的厚一点，5mm左右。</p>
 <p>  提前腌肉；准备几瓣大蒜，切成片；掰掉一块生姜，清洗干净，先切3到4片姜片，然后切姜丝。姜切成丝后更出味。把切好的姜蒜和腌的肉放在一起。</p>
-<p>  准备3<sub>5个红小米椒，8</sub>10个青小米椒，去掉根部，清洗干净，然后切成2半。红小米椒颜色鲜艳、辣的很尖锐，但香味稍差；青小米椒的辣味柔和。所以这两种辣椒一般搭配使用。切好的辣椒直接和肉放在一起，炒的时候一起下锅。</p>
+<p>  准备3~5个红小米椒，8~10个青小米椒，去掉根部，清洗干净，然后切成2半。红小米椒颜色鲜艳、辣的很尖锐，但香味稍差；青小米椒的辣味柔和。所以这两种辣椒一般搭配使用。切好的辣椒直接和肉放在一起，炒的时候一起下锅。</p>
 <ol type="1">
 <li>锅烧干，三档火放少许油，油热后放入口蘑，慢慢的炒。如果太干，可以加一点点水进来，但千万不要加多了，口蘑的水很多，会炒出来不少。等口蘑明显缩水就代表快熟了，加半勺盐让口蘑有个底味；盐和匀厚盛出备用；</li>
 <li>把锅洗干净，四档大火把锅烧干后倒油，油烧热后放入少许干花椒粒，然后把肉连同小米椒一起放入锅中，等10秒左右开始不断翻动；</li>
@@ -4673,7 +4684,7 @@ Configurations”。在生成的c_cpp_properties.json中配置：</p>
       </tags>
   </entry>
   <entry>
-    <title>Github</title>
+    <title>Git与Github</title>
     <url>/2025/git/git/Github/</url>
     <content><![CDATA[<h1 id="github使用">github使用</h1>
 <h2 id="注册">注册</h2>
@@ -5473,7 +5484,7 @@ C -->|Two| E[Result 2]
 <hr />
 <h1 id="七特殊字符">七、特殊字符</h1>
 <p>常见转义如下：</p>
-<figure class="highlight llvm"><table><tr><td class="code"><pre><span class="line">! &amp;<span class="variable">#33</span><span class="comment">; — 惊叹号 Exclamation mark</span></span><br><span class="line">” &amp;<span class="variable">#34</span><span class="comment">; &amp;quot; 双引号 Quotation mark</span></span><br><span class="line"># &amp;<span class="variable">#35</span><span class="comment">; — 数字标志 Number sign</span></span><br><span class="line">$ &amp;<span class="variable">#36</span><span class="comment">; — 美元标志 Dollar sign</span></span><br><span class="line">% &amp;<span class="variable">#37</span><span class="comment">; — 百分号 Percent sign</span></span><br><span class="line">&amp; &amp;<span class="variable">#38</span><span class="comment">; &amp;amp; Ampersand</span></span><br><span class="line">‘ &amp;<span class="variable">#39</span><span class="comment">; — 单引号 Apostrophe</span></span><br><span class="line">( &amp;<span class="variable">#40</span><span class="comment">; — 小括号左边部分 Left parenthesis</span></span><br><span class="line">) &amp;<span class="variable">#41</span><span class="comment">; — 小括号右边部分 Right parenthesis</span></span><br><span class="line">* &amp;<span class="variable">#42</span><span class="comment">; — 星号 Asterisk</span></span><br><span class="line">+ &amp;<span class="variable">#43</span><span class="comment">; — 加号 Plus sign</span></span><br><span class="line">&lt; &amp;<span class="variable">#60</span><span class="comment">; &amp;lt; 小于号 Less than</span></span><br><span class="line"><span class="operator">=</span> &amp;<span class="variable">#61</span><span class="comment">; — 等于符号 Equals sign</span></span><br><span class="line">- &amp;<span class="variable">#45</span><span class="comment">; &amp;minus; — 减号</span></span><br><span class="line">&gt; &amp;<span class="variable">#62</span><span class="comment">; &amp;gt; 大于号 Greater than</span></span><br><span class="line">? &amp;<span class="variable">#63</span><span class="comment">; — 问号 Question mark</span></span><br><span class="line">@ &amp;<span class="variable">#64</span><span class="comment">; — Commercial at</span></span><br><span class="line">[ &amp;<span class="variable">#91</span><span class="comment">; --- 中括号左边部分 Left square bracket</span></span><br><span class="line">\ &amp;<span class="variable">#92</span><span class="comment">; --- 反斜杠 Reverse solidus (backslash)</span></span><br><span class="line">] &amp;<span class="variable">#93</span><span class="comment">; — 中括号右边部分 Right square bracket</span></span><br><span class="line">&#123; &amp;<span class="variable">#123</span><span class="comment">; — 大括号左边部分 Left curly brace</span></span><br><span class="line">| &amp;<span class="variable">#124</span><span class="comment">; — 竖线Vertical bar</span></span><br><span class="line">&#125; &amp;<span class="variable">#125</span><span class="comment">; — 大括号右边部分 Right curly brace</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight llvm"><table><tr><td class="code"><pre><span class="line">! &amp;<span class="variable">#33</span><span class="comment">; — 惊叹号 Exclamation mark</span></span><br><span class="line">” &amp;<span class="variable">#34</span><span class="comment">; &amp;quot; 双引号 Quotation mark</span></span><br><span class="line"># &amp;<span class="variable">#35</span><span class="comment">; — 数字标志 Number sign</span></span><br><span class="line">$ &amp;<span class="variable">#36</span><span class="comment">; — 美元标志 Dollar sign</span></span><br><span class="line">% &amp;<span class="variable">#37</span><span class="comment">; — 百分号 Percent sign</span></span><br><span class="line">&amp; &amp;<span class="variable">#38</span><span class="comment">; &amp;amp; Ampersand</span></span><br><span class="line">‘ &amp;<span class="variable">#39</span><span class="comment">; — 单引号 Apostrophe</span></span><br><span class="line">( &amp;<span class="variable">#40</span><span class="comment">; — 小括号左边部分 Left parenthesis</span></span><br><span class="line">) &amp;<span class="variable">#41</span><span class="comment">; — 小括号右边部分 Right parenthesis</span></span><br><span class="line">* &amp;<span class="variable">#42</span><span class="comment">; — 星号 Asterisk</span></span><br><span class="line">+ &amp;<span class="variable">#43</span><span class="comment">; — 加号 Plus sign</span></span><br><span class="line">&lt; &amp;<span class="variable">#60</span><span class="comment">; &amp;lt; 小于号 Less than</span></span><br><span class="line"><span class="operator">=</span> &amp;<span class="variable">#61</span><span class="comment">; — 等于符号 Equals sign</span></span><br><span class="line">- &amp;<span class="variable">#45</span><span class="comment">; &amp;minus; — 减号</span></span><br><span class="line">&gt; &amp;<span class="variable">#62</span><span class="comment">; &amp;gt; 大于号 Greater than</span></span><br><span class="line">? &amp;<span class="variable">#63</span><span class="comment">; — 问号 Question mark</span></span><br><span class="line">@ &amp;<span class="variable">#64</span><span class="comment">; — Commercial at</span></span><br><span class="line">[ &amp;<span class="variable">#91</span><span class="comment">; --- 中括号左边部分 Left square bracket</span></span><br><span class="line">\ &amp;<span class="variable">#92</span><span class="comment">; --- 反斜杠 Reverse solidus (backslash)</span></span><br><span class="line">] &amp;<span class="variable">#93</span><span class="comment">; — 中括号右边部分 Right square bracket</span></span><br><span class="line">&#123; &amp;<span class="variable">#123</span><span class="comment">; — 大括号左边部分 Left curly brace</span></span><br><span class="line">| &amp;<span class="variable">#124</span><span class="comment">; — 竖线Vertical bar</span></span><br><span class="line">&#125; &amp;<span class="variable">#125</span><span class="comment">; — 大括号右边部分 Right curly brace</span></span><br><span class="line">~ &amp;<span class="variable">#126</span><span class="comment">; — 波浪号 Tilde</span></span><br></pre></td></tr></table></figure>
 <h1 id="八hexo模板">八、hexo模板</h1>
 <figure class="highlight dts"><table><tr><td class="code"><pre><span class="line"><span class="meta"># ！！！！！！！！！！</span></span><br><span class="line"><span class="meta"># 每一项的 : 后面均有一个空格</span></span><br><span class="line"><span class="meta"># 且 : 为英文符号</span></span><br><span class="line"><span class="meta"># ！！！！！！！！！！</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">title:</span></span><br><span class="line"><span class="meta"># 文章标题，可以为中文</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">date:</span></span><br><span class="line"><span class="meta"># 建立日期，如果自己手动添加，请按固定格式</span></span><br><span class="line"><span class="meta"># 就算不写，页面每篇文章顶部的发表于……也能显示</span></span><br><span class="line"><span class="meta"># 只要在主题配置文件中，配置了 created_at 就行</span></span><br><span class="line"><span class="meta"># 那为什么还要自己加上？</span></span><br><span class="line"><span class="meta"># 自定义文章发布的时间</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">updated:</span></span><br><span class="line"><span class="meta"># 更新日期，其它与上面的建立日期类似</span></span><br><span class="line"><span class="meta"># 不过在页面每篇文章顶部，是更新于……</span></span><br><span class="line"><span class="meta"># 在主题配置文件中，是 updated_at</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">permalink:</span></span><br><span class="line"><span class="meta"># 若站点配置文件下的 permalink 配置了 title</span></span><br><span class="line"><span class="meta"># 则可以替换文章 URL 里面的 title（文章标题）</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">categories:</span></span><br><span class="line"><span class="meta"># 分类，支持多级，比如：</span></span><br><span class="line"><span class="meta"># - technology</span></span><br><span class="line"><span class="meta"># - computer</span></span><br><span class="line"><span class="meta"># - computer-aided-art</span></span><br><span class="line"><span class="meta"># 则为 technology/computer/computer-aided-art</span></span><br><span class="line"><span class="meta"># （不适用于 layout: page）</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">tags:</span></span><br><span class="line"><span class="meta"># 标签</span></span><br><span class="line"><span class="meta"># 多个可以这样写 [标签1,标签2,标签3]</span></span><br><span class="line"><span class="meta"># （不适用于 layout: page）</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">description:</span></span><br><span class="line"><span class="meta"># 文章的描述，在每篇文章标题下方显示</span></span><br><span class="line"><span class="meta"># 并且作为网页的 description 元数据</span></span><br><span class="line"><span class="meta"># 如果不写，则自动取 &lt;!-- more --&gt;</span></span><br><span class="line"><span class="meta"># 之前的文字作为网页的 description 元数据</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">keywords:</span></span><br><span class="line"><span class="meta"># 关键字，并且作为网页的 keywords 元数据</span></span><br><span class="line"><span class="meta"># 如果不写，则自动取 tags 里的项</span></span><br><span class="line"><span class="meta"># 作为网页的 keywords 元数据</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">comments:</span></span><br><span class="line"><span class="meta"># 是否开启评论</span></span><br><span class="line"><span class="meta"># 默认值是 true</span></span><br><span class="line"><span class="meta"># 要关闭写 false</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">layout:</span></span><br><span class="line"><span class="meta"># 页面布局，默认值是 post，默认值可以在</span></span><br><span class="line"><span class="meta"># 站点配置文件中修改 default_layout</span></span><br><span class="line"><span class="meta"># 另：404 页面可能用到，将其值改为 false</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">type:</span></span><br><span class="line"><span class="meta"># categories，目录页面</span></span><br><span class="line"><span class="meta"># tags，标签页面</span></span><br><span class="line"><span class="meta"># picture，用来生成 group-pictures</span></span><br><span class="line"><span class="meta"># quote？</span></span><br><span class="line"><span class="meta"># https:<span class="comment">//io-oi.me/tech/test/</span></span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">photos:</span></span><br><span class="line"><span class="meta"># Gallery support，用来支持画廊╱相册，用法如下：</span></span><br><span class="line"><span class="meta"># - photo_url_1</span></span><br><span class="line"><span class="meta"># - photo_url_2</span></span><br><span class="line"><span class="meta"># - photo_url_3</span></span><br><span class="line"><span class="meta"># https:<span class="comment">//io-oi.me/tech/test/</span></span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">link:</span></span><br><span class="line"><span class="meta"># 文章的外部链接</span></span><br><span class="line"><span class="meta"># https:<span class="comment">//io-oi.me/tech/test/</span></span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">image:</span></span><br><span class="line"><span class="meta"># 自定义的文章摘要图片，只在页面展示，文章内消失</span></span><br><span class="line"><span class="meta"># 此项只有参考本文 5.14 节配置好，否则请勿添加！</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">sticky:</span></span><br><span class="line"><span class="meta"># 文章置顶</span></span><br><span class="line"><span class="meta"># 此项只有参考本文 5.15 节配置好，否则请勿添加！</span></span><br><span class="line"><span class="symbol"></span></span><br><span class="line"><span class="symbol">password:</span></span><br><span class="line"><span class="meta"># 文章密码，此项只有参考教程：</span></span><br><span class="line"><span class="meta"># http:<span class="comment">//shenzekun.cn/hexo的next主题个性化配置教程.html</span></span></span><br><span class="line"><span class="meta"># 第 24 节，配置好，否则请勿添加！</span></span><br><span class="line"><span class="meta"># 发现还是有 bug 的，就是右键在新标签中打开</span></span><br><span class="line"><span class="meta"># 然后无论是否输入密码，都能看到内容</span></span><br><span class="line"></span><br></pre></td></tr></table></figure>
 ]]></content>
@@ -5596,118 +5607,6 @@ C -->|Two| E[Result 2]
       </tags>
   </entry>
   <entry>
-    <title>cursor基础</title>
-    <url>/2026/AI/cursor/AI/cursor/cursor%E5%9F%BA%E7%A1%80/</url>
-    <content><![CDATA[<h1 id="ai编程">AI编程</h1>
-<p>  传统的编程模型中，开发程序是一项高度专业化的任务。程序员需要具备深厚的技术背景，掌握至少一门编程语言。并且要对复杂的逻辑和算法有着清晰的理解。然而随着AI人工智能技术飞速发展，编程的方式正在迎来革命性的变化。现在迎来了一个全新的阶段：我们不再需要精通晦涩难懂的编程语法，甚至不需要直接面对复杂的代码编辑器。取而代之的是，我们可以像和朋友聊天一样，用自然、日常的语言，向一个强大的AI大模型描述我们的需求。</p>
-<p>  AI编程的核心在于利用强大的AI大模型来辅助甚至主导编程过程。这些AI大模型经过海量数据的训练，具备了理解和生成代码的能力。通过简单的对话聊天，即使是非专业的用户，也能够与AI大模型交互，快速生成所需的程序代码。</p>
-<h1 id="主流ai编程ide对比">主流AI编程IDE对比</h1>
-<table>
-<colgroup>
-<col style="width: 18%" />
-<col style="width: 10%" />
-<col style="width: 18%" />
-<col style="width: 18%" />
-<col style="width: 10%" />
-<col style="width: 10%" />
-<col style="width: 10%" />
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">工具名称</th>
-<th style="text-align: left;">类型</th>
-<th style="text-align: left;">核心功能</th>
-<th style="text-align: left;">支持模型</th>
-<th style="text-align: left;">价格</th>
-<th style="text-align: left;">优势</th>
-<th style="text-align: left;">劣势</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">GitHub Copilot</td>
-<td style="text-align: left;">IDE插件</td>
-<td style="text-align: left;">代码补全、Copilot Chat、支持多种语言</td>
-<td style="text-align: left;">GPT-4o、Claude3.7等</td>
-<td style="text-align: left;">个人用户$10/月或$100/年</td>
-<td
-style="text-align: left;">代码补全能力强、支持广泛的语言、成熟社区</td>
-<td
-style="text-align: left;">对整个代码库的理解有限、基本重构能力较弱</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Cursor AI</td>
-<td style="text-align: left;">独立IDE</td>
-<td
-style="text-align: left;">代码生成、重构、自然语言编辑、多文件协作</td>
-<td style="text-align: left;">Open AI系列、Claude系列、DeepSeek系列</td>
-<td style="text-align: left;">有免费版，Pro版本$20/月</td>
-<td
-style="text-align: left;">AI编程第一选择，最强AI编程IDE、接入新模型的速度非常快，适合专业开发</td>
-<td style="text-align: left;">价格较高</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Windsurf IDE</td>
-<td style="text-align: left;">独立IDE</td>
-<td style="text-align: left;">AI
-Flow动态思维画布、实时差分评估、本地优先AI</td>
-<td style="text-align: left;">OpenAI系列、DeepSeek系列</td>
-<td style="text-align: left;">有免费版，Pro版本$15/月</td>
-<td style="text-align: left;">本地运行AI模型，快速性能，以Web为中心</td>
-<td style="text-align: left;">还不够成熟，需要高端硬件</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Trae</td>
-<td style="text-align: left;">独立IDE</td>
-<td style="text-align: left;">自然语言到代码的转化、低代码开发</td>
-<td style="text-align: left;">Claude3.5、DeepSeek R1</td>
-<td style="text-align: left;">免费</td>
-<td style="text-align: left;">国产工具(字节)，免费且有潜力</td>
-<td style="text-align: left;">功能相对基础，社区支持有限</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Codeium</td>
-<td style="text-align: left;">IDE插件</td>
-<td style="text-align: left;">代码生成、聊天、搜索功能</td>
-<td style="text-align: left;">未明确</td>
-<td style="text-align: left;">免费</td>
-<td style="text-align: left;">免费试用、支持多种语言和IDE</td>
-<td style="text-align: left;">功能相对基础</td>
-</tr>
-</tbody>
-</table>
-<hr />
-<h1 id="cursor安装与基础配置">Cursor安装与基础配置</h1>
-<p>  Curosr是一款基于人工智能的现代化代码编辑器，由Anysphere公司开发。</p>
-<p>  Cursor是基于VS Code开发的一款编辑器，它在保留VS
-Code强大功能和熟悉操作体验的同时，专注于集成AI技术，帮助开发者更高效的编写代码。</p>
-<p>  国内阿里与字节页有基于VS Code开发的IDE：</p>
-<ul>
-<li>阿里Lingma IDE: <a
-href="https://lingma.aliyun.com/">https://lingma.aliyun.com/</a></li>
-<li>字节Trae：<a
-href="https://www.trae.com.cn/">https://www.trae.com.cn/</a></li>
-</ul>
-<p><strong>核心特征：</strong></p>
-<ul>
-<li>AI 原生设计：从底层架构就融入了AI能力，而非后期添加的插件；</li>
-<li>智能代码生成：通过自然语言描述快速生成代码片段；</li>
-<li>上下文感知：深度理解项目结构和代码关系；</li>
-<li>实时协助：在编程过程中提供即时的建议和优化；</li>
-<li>多模型支持：集成了多种先进的大语言模型；</li>
-</ul>
-<h2 id="设置">设置</h2>
-<p>如果之前使用VS Code的话，可以</p>
-]]></content>
-      <categories>
-        <category>AI</category>
-        <category>cursor</category>
-      </categories>
-      <tags>
-        <tag>cursor</tag>
-      </tags>
-  </entry>
-  <entry>
     <title>git独立开发</title>
     <url>/2025/git/git/git%E7%8B%AC%E7%AB%8B%E5%BC%80%E5%8F%91/</url>
     <content><![CDATA[<h1 id="创建分支">创建分支</h1>
@@ -5793,6 +5692,22 @@ style="text-align: left;">http://git-server.com:port/path/to/repo.git<br>https:/
       </categories>
       <tags>
         <tag>git</tag>
+      </tags>
+  </entry>
+  <entry>
+    <title>Token生成机制拆解</title>
+    <url>/2026/AI/AI/Token%E7%94%9F%E6%88%90%E6%9C%BA%E5%88%B6/</url>
+    <content><![CDATA[<h1 id="大模型的基本工作原理">大模型的基本工作原理</h1>
+<p>  大模型本质上就是一个巨大的数学函数，内部全是矩阵运算，输入的是数字，输出的也是数字，根部不理解人类的文字。所以人类和大模型之间必须站着一个翻译官，这个翻译官就是Tokenizer.</p>
+<h1 id="toeknizer的训练过程">Toeknizer的训练过程</h1>
+<h1 id="tokenizer的使用过程">Tokenizer的使用过程</h1>
+<h1 id="token与字数的换算关系">Token与字数的换算关系</h1>
+]]></content>
+      <categories>
+        <category>AI</category>
+      </categories>
+      <tags>
+        <tag>Token</tag>
       </tags>
   </entry>
 </search>
