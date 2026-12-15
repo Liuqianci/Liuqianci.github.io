@@ -9,193 +9,412 @@ categories:
     - Unicode
 ---
 
-> 阅读依据为随附的 `002.PDF`，全文 16 页。下文页码均为书内页码，即第 11–26 页。PDF 第 1 页为未标页码的章首页，第 2 页起标为第 12 页。历史平台行为、表格和原书代码按这份文件记录，现行接口与实践见「补充说明」。
+Windows 底层几乎所有核心文本接口都围绕 Unicode 构建，这本书后面的每一章也都会和它打交道。搞清楚字符集演进、Windows 的 A/W 两套 API 机制以及正确的编码转换姿势，是写 Windows C/C++ 程序绕不开的第一课。
 
-## 字符集与 Unicode 的作用
+## 一、字符集演进与 Unicode
 
-### 单字节、双字节与宽字符（§2.1.1–§2.1.2，页 11–12）
+### 1. 从单字节到 DBCS 的痛点
 
-本地化程序既要处理多种文字，也要通过文件、系统 API 和组件传递文本。单字节编码最多只有 256 个取值，DBCS 则在同一代码页内允许一个字符占一个或两个字节。例如书中日文代码页举出的 `0x81–0x9F`、`0xE0–0xFC` 是首字节范围，还要结合下一字节才能解码。`strlen` 只数到 NUL 为止的字节，DBCS 下字符个数可能更少。书中举的 Visual C++ `_mbslen` 用于按多字节字符计数，前提是运行库按与输入匹配的多字节代码页解释字符串。
+早年写 C 程序，大家习惯把字符串当成以 `0`（NUL）结尾的单字节数组，`strlen` 数一下到 `0` 为止有多少字节，就是有多少字符。但单字节最多只能表示 256 个符号，放英文够用，碰上中文、日文、韩文这些动辄上万字的文字就彻底捉襟见肘。
 
-| 表 2-1，页 12 | 在 DBCS 字符串中的作用 |
+为了兼容旧的单字节体系，后来出现了**双字节字符集（DBCS）**：同一个字符串里，英文等符号占 1 个字节，汉字等字符占 2 个字节。比如日文代码页里，如果一个字节落在 `0x81–0x9F` 或 `0xE0–0xFC` 之间，它只是“前导字节（Lead Byte）”，必须连着下一个字节一起看才能确定是什么字。
+
+这种变长混排写起代码来非常折磨人：
+- `strlen` 只能算出**字节数**，算不出真实字符数；标准 ANSI C 库没有提供 DBCS 操作函数（MSVC 的运行库倒是补充了 `_mbslen` 等多字节函数）。
+- 指针不能随便 `p++` 或 `p--`，往前退一个字节很可能刚好劈在某个双字节字符的中间。
+
+为此，Windows 提供了一组辅助函数来安全地遍历 DBCS 字符串：
+
+| 函数原型 | 作用 |
 | --- | --- |
-| `CharNextA(current)` | 从当前位置前进一个字符，返回原缓冲区内的指针。 |
-| `CharPrevA(start, current)` | 借助字符串起点确定边界，再返回上一字符的位置。直接向前退一个字节可能落在某个字符的中间。 |
-| `IsDBCSLeadByte(byte)` | 按当前 ANSI 代码页判断该字节是否可能是首字节。要确认字符有效，仍需检查后续字节。 |
+| `PTSTR CharNext(PCTSTR pszCurrentChar);` | 返回字符串中下一个字符的地址（自动跳过 1 或 2 字节） |
+| `PTSTR CharPrev(PCTSTR pszStart, PCTSTR pszCurrentChar);` | 必须传入字符串起始地址 `pszStart` 来确定边界，返回上一个字符的地址 |
+| `BOOL IsDBCSLeadByte(BYTE bTestChar);` | 判断该字节在当前系统 ANSI 代码页下是不是 DBCS 字符的前导字节 |
 
-§2.1.2 引入码点，也就是字符在编码空间中的编号。书中用早期的 16 位模型解释宽字符为何易于遍历。在一个字符占一个 16 位单元的前提下，递增或递减宽指针便能移动一个字符，省去识别 DBCS 首字节的步骤。表 2-2（页 12）按编号区间举例，包括 `U+0000–U+007F` 的 ASCII、`U+0400–U+04FF` 的西里尔字母和 `U+0600–U+06FF` 的阿拉伯文。书中所说的 65,536 个位置及当时的分配数量，描述的是这套 16 位模型。UTF-16 的遍历边界见后文补充。
+### 2. Unicode：统一的宽字符集
 
-### 为什么采用 Unicode（§2.2，页 13）
+DBCS 的各种辅助函数终究只是打补丁。1988 年 Apple 和 Xerox 提出了 Unicode 标准，1991 年成立 Unicode 联盟统一维护。
 
-统一的字符表示便于交换跨语言文本，也让同一份 `.exe` 或 DLL 具备支持多语言的基础。实际界面仍需要相应的翻译资源、区域规则和字体支持。书中所说的效率收益来自特定调用路径，即应用直接使用系统的宽字符接口，省去原本发生的代码页转换和临时分配。
+在早期设计中，Unicode 用统一的 **16 位（2 字节）** 表示每一个字符，总共提供 65,536 个**代码点（Code Point）**——也就是字符在编码空间里的编号。不需要区分前导字节，遍历字符串直接递增、递减宽字符指针即可，彻底告别 `CharNext` / `CharPrev`。
 
-## 历史平台与组件边界
+书中列出了部分 16 位 Unicode 代码点的区域划分：
 
-| 原书小节 | 平台 | API 边界上的行为 |
+| 16 位代码区间 | 对应字符区域 | 16 位代码区间 | 对应字符区域 |
+| --- | --- | --- | --- |
+| `0000–007F` | ASCII | `0300–036F` | 通用区分标志 |
+| `0080–00FF` | 拉丁文 1 字符 | `0400–04FF` | 西里尔字母（俄文等） |
+| `0100–017F` | 欧洲拉丁文 | `0530–058F` | 亚美尼亚文 |
+| `0180–01FF` | 扩充拉丁文 | `0590–05FF` | 希伯来文 |
+| `0250–02AF` | 标准拼音 | `0600–06FF` | 阿拉伯文 |
+| `02B0–02FF` | 修改型字母 | `0900–097F` | 梵文 |
+
+> **现代补充：** 65,536 个码位后来也不够装下全世界所有文字和 Emoji 了。Windows 实际采用的是 **UTF-16** 编码：基本多文种平面（BMP）内的字符占 1 个 `WCHAR`（16 位码元），超出 BMP 的补充字符（如常见 Emoji `😀`）需要用一对**代理对（Surrogate Pair）**表示，占 2 个 `WCHAR`。所以按码元遍历指针加减没问题，但涉及到按“视觉字符”截断或反转字符串时，要注意别把代理对劈开了。
+
+### 3. 为什么一定要用 Unicode
+
+哪怕你的程序现在只面向单一语言市场，从一开始按 Unicode 写也能省掉以后重构的麻烦。核心好处有三点：
+1. **跨语言数据交换无障碍**：同一段文本里混排中、英、日、俄文不会因为代码页不同而乱码。
+2. **单一二进制支持多语言**：同一个 `.exe` 或 `.dll` 文件配合不同语言资源就能在全球发行。
+3. **运行效率更高**：直接对接 Windows 原生宽字符内核，省去了隐式的内存分配与字符集转换开销。
+
+---
+
+## 二、Windows 平台与 COM 对 Unicode 的支持
+
+### 1. Windows NT/2000 内部的 A/W 转换机制
+
+Windows 2000（以及整个 NT 家族，包括今天的 Windows 10/11）从底层内核就是完全基于 Unicode 构建的。创建窗口、绘制文本、操作文件等核心函数原生只认宽字符串。
+
+那为什么传 ANSI 字符串也能跑？因为 Windows 同时提供了带 `A` 后缀（ANSI）和带 `W` 后缀（Wide）两套入口。当你调用 `CreateWindowExA` 传入 ANSI 字符串时，系统内部其实做了一层**翻译层（Thunk）**：
+
+```mermaid
+flowchart TD
+    A["应用程序调用 CreateWindowExA(ANSI 字符串)"] --> B["系统在进程默认堆中分配临时缓冲区"]
+    B --> C["将类名和窗口标题从 ANSI 转换为 Unicode"]
+    C --> D["内部调用真正的 CreateWindowExW"]
+    D --> E["释放临时堆缓冲区"]
+    E --> F["将 HWND 返回给应用程序"]
+```
+
+如果调用的是往缓冲区写字符串的 ANSI 函数（例如读取窗口标题），返回前系统还得反过来把 Unicode 转回 ANSI 再拷贝给你。**这些转换全程静默发生，既吃内存又拖慢速度**。从头写 Unicode 程序，就能直接走 `W` 版本，把这层开销彻底省掉。
+
+### 2. 历史平台差异与 COM
+
+原书成书时还需要兼顾 Windows 98 和 Windows CE，不同平台的差异非常明显：
+
+| 平台 | 内核字符集 | API 支持情况 |
 | --- | --- | --- |
-| §2.3、§2.6，页 13–14 | Windows 2000 | 核心文本接口采用宽字符，系统同时提供许多 `A` 和 `W` 入口。以 `CreateWindowExA` 为例，系统临时分配缓冲区，将类名和标题转为宽字符串，调用 `CreateWindowExW`，返回后释放临时缓冲区。向 `A` 版输出缓冲区写文本的路径也可能需要反向转换。 |
-| §2.4、§2.6、§2.8.3，页 13–14、18 | Windows 98 | 大多数系统接口以 ANSI 路径为主。若程序内部用宽字符串，则在需要的 `A` 调用边界临时转换，例如创建窗口后释放转换缓冲区。书中列有少数可用的宽入口，如 `MessageBoxW`、`TextOutW`、部分资源、文字度量函数及两个转换 API，也指出字体、堆和打印驱动兼容问题。对于提供了入口却未实现的 `W` 函数，调用可能失败并报告 `ERROR_CALL_NOT_IMPLEMENTED`。 |
-| §2.5–§2.6，页 14 | Windows CE | 书中所述 CE 使用 Unicode，省去 ANSI 版 Windows 文本函数。设备面向多语言市场，同时需要约束系统体积。 |
+| **Windows 2000（及后续 NT 系统）** | 原生 Unicode | 同时支持 `W` 和 `A` 两套 API，`A` 版内部转调 `W` 版 |
+| **Windows 98** | 继承自 16 位 Windows，原生 ANSI | 绝大多数 `W` 函数只是空壳，调用直接失败，`GetLastError()` 返回 `ERROR_CALL_NOT_IMPLEMENTED`；仅 `MessageBoxW`、`TextOutW`、`ExtTextOutW`、`FindResourceW`、`lstrlenW`、`MultiByteToWideChar`/`WideCharToMultiByte` 等十几个函数可用，且存在字体、栈破坏等兼容坑 |
+| **Windows CE** | 原生 Unicode | 为控制嵌入式设备体积，彻底砍掉了所有 ANSI 版 Windows API |
 
-§2.7（页 14–15）用 Win32 COM 的宽字符串约定说明组件边界。Windows 2000 或 CE 应用内部也用宽字符串时，接口两侧容易对齐。Windows 98 程序则可能同时面对 COM 的宽字符串约定和系统的窄字符串接口，转换应留在各自的边界。CRT 的 `wcslen`、`wcscat` 等宽字符串运算由运行库实现，书中指出它们可以在 Windows 98 上使用，这和该系统有没有实现某个 Win32 `W` 入口是两回事（§2.8.1，页 15）。
+另外在 **COM** 组件边界上，微软将 COM 迁移到 Win32 时做了一个很坚决的决定：**所有接受字符串的 COM 接口方法一律只用 Unicode**。在 NT/2000 上写 Unicode 程序调用 COM 无缝对接；以前在 Windows 98 上写 ANSI 程序调 COM，则不得不写大量来回转换的胶水代码。
 
-## 用同一份源码构建 A/W 版本
+> **现代补充：** Windows 98 和 Windows CE 早已退出历史舞台，如今开发桌面/服务端 Windows 程序不需要再纠结 ANSI 兼容，新项目直接全面使用 Unicode 即可。
 
-### 类型、字面量和函数名（§2.8.1–§2.8.3，页 15–19）
+---
 
-| 来源 | 通用写法 | 切换方式 |
+## 三、用同一份源码编译 ANSI 与 Unicode 版本
+
+为了方便旧代码平滑迁移，微软在 C 运行库和 Windows 头文件里设计了一套基于宏的切换机制：只要定义（或不定义）`UNICODE` 和 `_UNICODE`，同一份源码就能分别编译出 Unicode 版或 ANSI 版。
+
+### 1. C 运行期库（CRT）与 `<tchar.h>`
+
+标准 C 头文件 `<string.h>` 定义了宽字符类型 `wchar_t`（旧编译环境里是 `typedef unsigned short wchar_t;`，现代 C++ 中已是内建关键字），并提供了一套与 `str*` 对应的 `wcs*`（Wide Character String）函数：
+
+| ANSI C 函数 | 等价 Unicode 函数 | 作用 |
 | --- | --- | --- |
-| Microsoft CRT 的 `<tchar.h>` | `_tcscpy`、`_tcslen`、`_TEXT("...")`、`_TEXT('J')` | `_UNICODE` 使通用函数选用宽版本，并让字面量带 `L` 前缀。原书对照的是普通窄字符构建与宽字符构建。 |
-| Win32 头文件 | `TCHAR`、`PTSTR`、`PCTSTR`、`TEXT("...")`、不带后缀的 Win32 函数名 | `UNICODE` 控制通用文本类型、字面量和 A/W 别名。有意固定为宽接口时可以直接用 `W` 名称和宽类型。 |
+| `char* strcat(char*, const char*)` | `wchar_t* wcscat(wchar_t*, const wchar_t*)` | 字符串拼接 |
+| `char* strchr(const char*, int)` | `wchar_t* wcschr(const wchar_t*, wchar_t)` | 查找字符 |
+| `int strcmp(const char*, const char*)` | `int wcscmp(const wchar_t*, const wchar_t*)` | 字符串比较 |
+| `char* strcpy(char*, const char*)` | `wchar_t* wcscpy(wchar_t*, const wchar_t*)` | 字符串拷贝 |
+| `size_t strlen(const char*)` | `size_t wcslen(const wchar_t*)` | 计算字符串长度 |
 
-清单 2-1（§2.8.1，页 15）把 `strcat`、`strchr`、`strcmp`、`strcpy`、`strlen` 分别与 `wcscat`、`wcschr`、`wcscmp`、`wcscpy`、`wcslen` 对照。表 2-3（§2.8.2，页 17）给出 Win32 固定宽类型 `WCHAR`、可写的 `PWSTR` 和只读的 `PCWSTR`。宽字面量形如 `L"Error"`。移植双版本源码时，应在包含头文件之前统一设置 `UNICODE` 与 `_UNICODE`，否则 Win32 别名和 CRT 的参数类型可能对不上。
+> **避坑提醒：** `wcscat`、`wcslen`、`wcstok` 这些函数由 C 运行期库自己实现，不依赖操作系统内核。所以即便在当年不支持 Unicode API 的 Windows 98 上，CRT 的 `wcs*` 函数也完全能正常运行。
 
-**原书代码节选（§2.8.3，页 18）。** 省略前面跨页的两份完整函数声明，保留决定调用目标的宏。
+如果想让代码同时支持 ANSI 和 Unicode 编译，不要直接写死 `strcpy` 或 `wcscpy`，而是包含 `<tchar.h>`，使用通用类型 `TCHAR`、通用函数宏（如 `_tcscpy`、`_tcslen`）以及通用字面量宏 `_TEXT`：
 
 ```cpp
+#include <tchar.h>
+
+// 定义 _UNICODE 时展开为 wchar_t，否则展开为 char
+TCHAR szString[100];
+
+// 定义 _UNICODE 时 _TEXT(x) 展开为 L ## x，给字面量加上 L 前缀
+const TCHAR* szError = _TEXT("Error");
+
+// 单字符字面量同样需要用 _TEXT 包裹
+if (szError[0] == _TEXT('J')) {
+    // ...
+}
+```
+
+如果不加 `L` 前缀，编译器默认把 `"Error"` 当作窄字符串处理，在开启 `_UNICODE` 时直接赋值给 `TCHAR*` 会触发编译报错。
+
+### 2. Windows 头文件的数据类型与 API 宏
+
+Windows 头文件定义了一套自己的字符与指针类型：
+
+| 类型 | 含义 |
+| --- | --- |
+| `WCHAR` | 16 位 Unicode 字符 |
+| `PWSTR` | 指向可写 Unicode 字符串的指针 |
+| `PCWSTR` | 指向只读（`const`）Unicode 字符串的指针 |
+| `PTSTR` | 通用字符串指针（定义 `UNICODE` 时为 `PWSTR`，否则为 `PSTR`） |
+| `PCTSTR` | 通用只读字符串指针（定义 `UNICODE` 时为 `PCWSTR`，否则为 `PCSTR`） |
+
+所有接受字符串的 Win32 API 实际上都在头文件里用宏做了分发。以 `WinUser.h` 中的 `CreateWindowEx` 为例：
+
+```cpp
+HWND WINAPI CreateWindowExW(DWORD dwExStyle, PCWSTR pClassName, PCWSTR pWindowName, ...);
+HWND WINAPI CreateWindowExA(DWORD dwExStyle, PCSTR  pClassName, PCSTR  pWindowName, ...);
+
 #ifdef UNICODE
 #define CreateWindowEx CreateWindowExW
 #else
 #define CreateWindowEx CreateWindowExA
-#endif // !UNICODE
+#endif
 ```
 
-对照页 17–18 的声明，类名和窗口名参数在 `W` 版为宽字符串指针，在 `A` 版为窄字符串指针。选择发生在编译期，宏本身不转换数据。`CreateWindowEx` 成功返回 `HWND`，返回 `NULL` 后可用 `GetLastError` 取失败原因。书中另以 `WinExec`、`OpenFile` 为例说明 16 位 Windows 兼容入口的限制，并举 `CreateProcess`、`CreateFile` 作为后续接口。
+**特别注意两个宏的区别**：`_UNICODE`（带下划线）控制 C 运行库 `<tchar.h>`，`UNICODE`（不带下划线）控制 Windows 头文件。编译通用源码时**必须同时定义这两个宏**，否则 CRT 类型和 Win32 API 参数类型会直接打架：
 
-### Win32 字符串函数与容量单位（§2.8.4、§2.9，页 19）
+```mermaid
+flowchart LR
+    M1["_UNICODE 宏"] --> CRT["CRT 头文件 tchar.h"]
+    CRT --> C1["TCHAR / _TEXT() / _tcscpy()"]
+    C1 -->|"已定义"| W1["wchar_t / L前缀字面量 / wcscpy()"]
+    C1 -->|"未定义"| A1["char / 窄字面量 / strcpy()"]
 
-`Shlwapi.h` 中的 `StrCat`、`StrChr`、`StrCmp`、`StrCpy` 提供 A/W 版本，通用名随 `UNICODE` 展开。书中将可用环境限定为 Windows 2000、Windows 98，或装有 IE 4.0 及更新版本的较早 Windows。作者考虑系统 DLL 可能已经驻留内存，因此建议复用这组函数。这个性能理由依赖当时的组件与加载环境。
+    M2["UNICODE 宏"] --> WIN["Windows 头文件 windows.h"]
+    WIN --> C2["PTSTR / TEXT() / CreateWindowEx()"]
+    C2 -->|"已定义"| W2["PWSTR / L前缀字面量 / CreateWindowExW()"]
+    C2 -->|"未定义"| A2["PSTR / 窄字面量 / CreateWindowExA()"]
+```
 
-迁移时先辨别数据是什么。可随构建切换的文本才改用 `TCHAR`、`PTSTR`、`TEXT`，二进制缓冲区用 `BYTE` 等字节类型，固定编码的协议字段按接口契约保留自身类型。`TCHAR buffer[100]` 有 100 个元素，保存 NUL 结尾的字符串时最多用 99 个元素存正文。对实际数组，`sizeof(buffer) / sizeof(buffer[0])` 得到元素容量，`sizeof(buffer)` 得到字节容量。动态申请 `n` 个 `TCHAR` 时，分配量为 `n * sizeof(TCHAR)` 字节，且字符串需要的终止符也要计入 `n`。指针本身的 `sizeof` 无法得出它指向的缓冲区容量。
+关于 Win32 API 还有两个细节：
+- **避开 16 位遗留函数**：像 `WinExec`、`OpenFile` 这些为兼容 16 位 Windows 保留的老函数**只有 ANSI 版本**，不接受 Unicode 字符串，应该一律改用 `CreateProcess` 和 `CreateFile`。
+- **Shell 字符串函数（`ShlWApi.h`）**：Windows 在 `ShlWApi.h` 中还提供了一套 `StrCat`、`StrChr`、`StrCmp`、`StrCpy`（同样受 `UNICODE` 宏控制）。原书提到因为 `Explorer.exe` 已经把它们加载到内存里，调用它们可以略微减少内存占用。不过在现代开发中，这类不带缓冲区长度检查的函数容易引发溢出，更推荐使用安全字符串库 `<strsafe.h>`（如 `StringCchCopy`）或直接用 C++ `std::wstring`。
 
-## 操作文本、资源和文件
+### 3. 改造代码的 6 条核心原则
 
-### 比较、大小写与格式化（§2.9.1，页 19–22）
+把老的 ANSI 代码改造成 ANSI/Unicode 通用代码，遵循下面 6 条原则最稳妥：
+1. 把文本串当作**字符数组**，而不是 `char` 数组或字节数组。
+2. 文本字符和字符串统一用通用类型（`TCHAR`、`PTSTR`、`PCTSTR`）。
+3. 真正的二进制数据缓冲区明确用字节类型（`BYTE`、`PBYTE`），千万别误改成 `TCHAR`。
+4. 所有字符串和字符字面量都用 `TEXT(...)` 或 `_TEXT(...)` 包起来。
+5. 做全局类型替换（例如把 `PSTR` 换成 `PTSTR`）。
+6. **最容易踩坑的一条：严格区分“字符数”和“字节数”**。
 
-表 2-4（页 20）列出 `lstrcat`、`lstrcpy`、`lstrlen` 以及区分和忽略大小写的 `lstrcmp`、`lstrcmpi`，这些通用名也按 `UNICODE` 选 A/W。拼接和复制需要调用者提供足够的目标空间，包含 NUL。`lstrlen` 返回的长度不含 NUL，窄端按字节、宽端按宽元素计。`strcmp`、`wcscmp` 比较的是编码单元的值，`lstrcmp`、`lstrcmpi` 则按当前线程区域设置比较，分别以负数、零、正数表示小于、等于、大于。原书用 `GetThreadLocale` 所得的 `LCID` 说明其 `CompareString` 调用，两个函数分别使用 `0`、`NORM_IGNORECASE`。这类比较适合面向用户的排序，排序等价的字符串可以有不同的底层表示。
+第 6 条之所以危险，是因为**写错了编译器完全不会警告**：
+- 传给 Win32 API 的缓冲区容量通常是**字符数**，不要传 `sizeof(szBuffer)`，而要传 `sizeof(szBuffer) / sizeof(TCHAR)`（现代 MSVC 可直接用 `_countof(szBuffer)`）。
+- 用 `malloc` 或 `HeapAlloc` 申请内存时参数是**字节数**，一定要写成 `malloc(nCharacters * sizeof(TCHAR))`，漏乘 `sizeof(TCHAR)` 在 Unicode 下会直接少分一半内存导致堆越界。
 
-直接调用 `CompareStringW` 时，传区域标识、比较标志、两个宽字符串和各自的长度。显式长度以宽元素计，不含末尾 NUL。NUL 结尾的输入可按原书示例传 `-1`，由 API 计算长度。成功用 `CSTR_LESS_THAN`、`CSTR_EQUAL`、`CSTR_GREATER_THAN` 判定顺序，返回 `0` 表示失败，此时读取 `GetLastError`。
+---
 
-| 表 2-5，页 20 | 比较时改变的规则 |
+## 四、Windows 文本处理、资源与编码检测
+
+### 1. `lstr*` 系列与语言文化比较（`CompareString`）
+
+Windows 核内提供了一组基础字符串函数（通过宏映射到 A/W 版）：
+
+| 函数 | 功能说明 |
 | --- | --- |
-| `NORM_IGNORECASE` | 忽略大小写差异。 |
-| `NORM_IGNOREKANATYPE` | 忽略平假名与片假名的差异。 |
-| `NORM_IGNORENONSPACE` | 忽略非间距标记对应的比较差异，如某些重音差异。 |
-| `NORM_IGNORESYMBOLS` | 忽略符号等差异。 |
-| `NORM_IGNOREWIDTH` | 忽略半角和全角的差异。 |
-| `SORT_STRINGSORT` | 按符号的规则处理标点，改变排序方式。 |
+| `lstrcat` | 将源字符串追加到目标字符串末尾 |
+| `lstrcmp` | 区分大小写比较两个字符串 |
+| `lstrcmpi` | 不区分大小写比较两个字符串 |
+| `lstrcpy` | 拷贝字符串到目标缓冲区 |
+| `lstrlen` | 返回字符串长度（以字符/码元计，不含结尾 NUL） |
 
-`CharLower`、`CharUpper` 可以原地修改可写的 NUL 结尾字符串并返回原指针，API 没有单独的失败返回值或扩展错误信息。原书还展示了把单个值放入低 16 位的旧式调用，按 32 位值解释参数和结果。处理定长缓冲区时，用 `CharLowerBuff`、`CharUpperBuff` 并传长度，遇到内嵌 NUL 仍会处理指定范围，返回处理数量。这些调用不分配需要由调用者释放的字符串。`IsCharAlpha`、`IsCharAlphaNumeric`、`IsCharLower`、`IsCharUpper` 返回分类结果，书中用它们说明 Windows 的语言相关字符分类。
+这里有个很重要的差异：**`lstrcmp` / `lstrcmpi` 和 CRT 的 `strcmp` / `wcscmp` 行为完全不同**。
+- CRT 的 `strcmp` / `wcscmp` 只是机械地逐个比较字符的**编码数值**，适合做哈希键、协议字段或内部标识符比对。
+- Windows 的 `lstrcmp` / `lstrcmpi` 底层调用的是 `CompareString`，它会通过 `GetThreadLocale()` 拿到当前线程的语言区域 ID（`LCID`），按照真实人类语言的字典序和语法规则来比较，更适合给用户看的列表排序。
 
-跨页示例（页 21–22）演示 Microsoft 格式约定。目标为 `char[]` 的 `sprintf` 用 `%s` 读窄串、用 `%S` 读宽串。目标为 `WCHAR[]` 的 `swprintf` 用 `L"%s"` 读宽串、用 `L"%S"` 读窄串。参数宽度要与格式匹配，跨宽度格式化还涉及代码页转换。这一组示例用于理解旧代码，现代写法与编译条件见补充说明。
-
-### 编译后的字符串资源（§2.9.2，页 22）
-
-书中讨论的是编译后的字符串表、对话框模板和菜单等资源，文本以宽字符串表示。在书中 Windows 98/2000 的 ANSI 调用路径里，`LoadString` 展开为 `LoadStringA`，查找资源后在返回前转为窄字符串。常见的复制模式向 `LoadString` 传模块、资源 ID、调用方缓冲区和容量，容量包含 NUL 的位置。返回复制的长度，不计 NUL，找不到指定资源时返回 `0`。复制用的缓冲区仍由调用方管理。
-
-### 判断文件里的字节怎样解码（§2.9.3，页 22–23）
-
-图 2-1（页 22）是 Windows 2000 记事本的「另存为」对话框，展示了 ANSI、Unicode、Unicode big endian、UTF-8 四项。它说明同一段文本可以按不同方式保存，打开时需要重新确定解码方式。
-
-`IsTextUnicode` 检查指定缓冲区，长度按字节传，可只检查文件的一部分。第三个参数可指向已初始化的测试位掩码，返回后从中读取所选测试的结果，也可以传 `NULL` 让函数执行所有可用测试。`TRUE` 和 `FALSE` 是对给定数据的判断，统计测试有误判可能。原书特别注明 Windows 98 上该入口返回 `FALSE`，`GetLastError` 为 `ERROR_CALL_NOT_IMPLEMENTED`，并指向第 17 章的 File Rev 示例。
-
-## 在代码页字节串与 UTF-16 之间转换（§2.9.4，页 23–26）
-
-| API | 输入与长度 | 输出、容量和成功返回值 |
-| --- | --- | --- |
-| `MultiByteToWideChar` | 按指定代码页解码，`cbMultiByte` 按字节计。 | 写入宽缓冲区，`cchWideChar` 和返回值按 UTF-16 码元计。 |
-| `WideCharToMultiByte` | 把宽字符串编码到指定代码页，`cchWideChar` 按 UTF-16 码元计。 | 写入窄缓冲区，`cbMultiByte` 和返回值按字节计。 |
-
-两个函数的典型顺序相同。先传空的输出指针和 `0` 输出容量查询所需大小，再按正确单位分配，随后用同一份输入和同样的代码页、标志进行转换。查询和实际转换都可能失败，返回 `0` 时要立即保存 `GetLastError`，成功后才能使用目标内容。输入长度取 `-1` 时会处理 NUL，查询值与成功返回值都含输出终止符。传正数时只处理指定范围，该范围若不含 NUL，函数也不会补上。两次调用期间输入必须保持有效且内容一致，输入与输出使用不同缓冲区，缓冲区仍由调用者管理。
-
-书中使用 `CP_ACP`，即当时的系统 ANSI 代码页，示例的 `dwFlags` 取 `0`。具体可用的标志由代码页决定。宽转窄时，目标代码页可能表示不了某些字符。对支持替代的代码页，可通过 `lpDefaultChar` 指定替代值，传 `NULL` 则用系统默认值。若传入可选的 `lpUsedDefaultChar`，API 会写出是否用过替代值。系统默认值常为 `?`，若结果又被当作带通配符的文件名使用，含义可能改变。转换成功只表示产生了输出，旧代码页下仍须考虑替代或近似映射。
-
-### 原书的 A/W 包装示例
-
-`StringReverseW`（页 24–25）通过 `pWideCharStr + wcslen(pWideCharStr) - 1` 定位末尾，用两个指针原地交换宽元素。`StringReverseA`（页 25–26）先计算所需宽容量，在 `GetProcessHeap()` 上按 `nLenOfWideCharStr * sizeof(WCHAR)` 字节申请临时缓冲区，填充后委托给 `StringReverseW`，再转回窄串并以同一个堆的 `HeapFree` 释放。默认堆句柄由系统持有，包装函数负责释放自己分配的块。书末头文件以 `UNICODE` 选择 `StringReverseA` 或 `StringReverseW`。
-
-**原书代码节选（§2.9.4，页 26）。** 取回写处的两行，省略前面的解码、分配和反转，以及后面的释放、返回和宏定义。
+`CompareString` 的原型如下：
 
 ```cpp
-WideCharToMultiByte(CP_ACP, 0, pWideCharStr, -1,
-    pMultiByteStr, strlen(pMultiByteStr), NULL, NULL);
+int CompareString(
+    LCID   lcid,       // 语言 ID，通常由 GetThreadLocale() 获取
+    DWORD  fdwStyle,   // 比较标志，0 表示默认（lstrcmp），NORM_IGNORECASE 表示忽略大小写（lstrcmpi）
+    PCTSTR pString1,   // 字符串 1
+    int    cch1,       // 字符串 1 字符数，传 -1 表示以 NUL 结尾由系统自动计算
+    PCTSTR pString2,   // 字符串 2
+    int    cch2        // 字符串 2 字符数，传 -1 同上
+);
 ```
 
-这里 `-1` 要求把 NUL 一起输出，`strlen` 却只得到原内容的字节数，也无法知道调用者提供的实际容量。原例还跳过了两次宽向转换的结果检查，回写也未检查返回值，最终的 `fOk` 只反映宽版本的返回结果。宽版本碰到空串时会形成数组起点之前的指针，逐个交换宽元素也会拆开 UTF-16 代理对。可以保留「窄入口转换后委托给宽操作」这一设计，同时让回写容量、错误传播和可反转的文本单位成为明确的接口约定。
+`fdwStyle` 支持的常用标志：
 
-## 补充说明
+| 标志 | 含义 |
+| --- | --- |
+| `NORM_IGNORECASE` | 忽略字母大小写 |
+| `NORM_IGNOREKANATYPE` | 不区分日文平假名与片假名 |
+| `NORM_IGNORENONSPACE` | 忽略无间隔字符（如某些重音附加符号） |
+| `NORM_IGNORESYMBOLS` | 忽略符号 |
+| `NORM_IGNOREWIDTH` | 不区分半角字符与全角字符 |
+| `SORT_STRINGSORT` | 将标点符号当作普通符号参与排序 |
 
-### 宽字符串与工具链
+注意 `CompareString` 的返回值不是 `-1/0/1`：返回 `0` 表示调用失败（此时调 `GetLastError()`），成功时返回 `CSTR_LESS_THAN`（1）、`CSTR_EQUAL`（2）或 `CSTR_GREATER_THAN`（3）。习惯上可以减去 `2` 再和 `0` 比较。
 
-Windows 的 `W` 接口使用 UTF-16。一个 UTF-16 码元占 16 位，补充平面的码点需要一对代理码元，用户看到的一个字符还可能由多个码点组成。例如 `L"A\U0001F600"` 在 Windows 上有 3 个正文码元、2 个码点，缓冲区另需 1 个码元存 NUL。`wcslen` 得到 3。原书页 12 的固定宽度结论适用于按码元处理，涉及按码点或显示字符截断、反转时必须考虑对应的边界。 [Microsoft Learn：代理对和补充字符](https://learn.microsoft.com/en-us/windows/win32/intl/surrogates-and-supplementary-characters)
+> **现代补充：** Windows Vista 及之后推荐使用接受区域名称（如 `L"zh-CN"`）的 `CompareStringEx` 替代基于 `LCID` 的 `CompareString`。另外 `lstrcpy`/`lstrcat` 不接收缓冲区长度，存在溢出风险，新代码应改用 `StringCchCopy`/`StringCchCat`。
 
-原书页 15 的 `typedef unsigned short wchar_t` 反映了旧编译环境。MSVC 的 C++ 模式默认把 `wchar_t` 当内建类型，`/Zc:wchar_t-` 才采用相应的兼容 typedef。`_UNICODE` 控制的是 `<tchar.h>` 的通用映射，显式写出的 `printf` 和 `sprintf` 保持窄接口。页 22 的 `%S` 用法依赖 Microsoft CRT，原例的 `swprintf` 使用旧签名。现行标准签名 `swprintf(buffer, count, format, ...)` 的第二个参数是宽缓冲区容量。 [Microsoft Learn：`/Zc:wchar_t`](https://learn.microsoft.com/en-us/cpp/build/reference/zc-wchar-t-wchar-t-is-native-type?view=msvc-170) · [CRT 通用文本映射](https://learn.microsoft.com/en-us/cpp/text/generic-text-mappings-in-tchar-h?view=vs-2019) · [CRT 格式规范](https://learn.microsoft.com/en-us/cpp/c-runtime-library/format-specification-syntax-printf-and-wprintf-functions?view=msvc-170) · [`swprintf` 声明](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/sprintf-sprintf-l-swprintf-swprintf-l-swprintf-l?view=msvc-170)
+### 2. 大小写转换、字符分类与混合格式化
 
-### 按当前 SDK 核对接口
+CRT 的 `tolower`、`toupper` 无法正确处理带重音符号的字符（如欧洲语言字母），`isalpha` 等分类函数也没考虑用户的区域设置。Windows 提供了更完善的替代品：
 
-- 页 12 表 2-1 中 `IsDBCSLeadByte` 的函数名与本该出现在说明栏的 `TRUE` 连在一起。页 20 的 `CompareString` 原型混用 `PCWSTR`、`PCTSTR`，正文把 `GetThreadLocale` 写成 `GetThreadString`。现行 `CompareStringW` 的两个输入都使用宽指针，Windows Vista 及以上可用接受区域名的 `CompareStringEx`。页 21 的 `CharLower` 单字符示例也缺少把指针型返回值显式取回字符值的步骤。 [Microsoft Learn：`IsDBCSLeadByte`](https://learn.microsoft.com/windows/win32/api/winnls/nf-winnls-isdbcsleadbyte) · [`CompareStringW`](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringw) · [`CompareStringEx`](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringex) · [`CharLowerW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-charlowerw)
-- 页 22–23 把 `IsTextUnicode` 的返回类型印作 `DWORD`，当前声明为 `BOOL`。它的测试面向缓冲区是否像 16 位 Unicode 文本，识别文件应优先使用已知编码契约或格式签名，统计结果只能辅助判断。`LoadStringW` 的普通模式复制到调用者的缓冲区；其零容量模式返回资源内的只读指针，该模式应按返回长度使用，指针随模块资源有效，无需单独释放。 [Microsoft Learn：`IsTextUnicode`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-istextunicode) · [`LoadStringW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-loadstringw)
-- 老式 `lstrcpy` 不接收容量。`StringCchCopyW` 的目标容量按宽元素传，`StringCb` 系列用字节。以 `HRESULT` 判断成败，容量不足时返回 `STRSAFE_E_INSUFFICIENT_BUFFER`，在有效目标缓冲区内留下带 NUL 的截断结果。`CreateWindowExW` 返回的窗口如需显式销毁，由创建它的线程调用 `DestroyWindow`。原例参数为 `0` 的 `HeapAlloc` 失败时返回 `NULL`，此时 `GetLastError` 无法提供分配错误。 [Microsoft Learn：`StringCchCopyW`](https://learn.microsoft.com/en-us/windows/win32/api/strsafe/nf-strsafe-stringcchcopyw) · [`CreateWindowExW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createwindowexw) · [`DestroyWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-destroywindow) · [`HeapAlloc`](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapalloc)
-
-### 根据原书改写的示例（对应 §2.9.4，页 24–26）
-
-保留先解码、在宽缓冲区内处理、再编码的流程。输入约定为调用期间保持有效且不被修改的 UTF-8 NUL 结尾字符串，代码显式使用 `CP_UTF8`。输出交给独立的 `std::string`，不用借原输入缓冲区回写。中间宽缓冲区和输出由 C++ 字符串管理，正常退出和异常退出都能释放。示例使用 C++17 和 Windows Vista 起可用的严格宽转 UTF-8 标志，省略 DLL 导出、调用端和构建样板。
+- **大小写转换**：
+  - `PTSTR CharLower(PTSTR pszString);` / `PTSTR CharUpper(PTSTR pszString);`：原地修改以 NUL 结尾的字符串。
+  - **单字符转换技巧**：如果把单个字符强转成 `PTSTR`（保证低 16 位存字符、高 16 位全为 0），函数看到高位是 0 就知道你传的是单字符而不是指针，转换后的字符放在返回值的低 16 位：
+    ```cpp
+    TCHAR cLowerCaseChar = (TCHAR)(DWORD_PTR)CharLower((PTSTR)(DWORD_PTR)szString[0]);
+    ```
+  - 如果缓冲区**不以 NUL 结尾**，改用定长版本 `DWORD CharLowerBuff(PTSTR pszString, DWORD cchString);` 和 `CharUpperBuff`，返回值是实际处理的字符数。
+- **字符分类**：`IsCharAlpha`、`IsCharAlphaNumeric`、`IsCharLower`、`IsCharUpper`，都会结合用户在控制面板里设置的语言习惯进行判断。
+- **混合格式化（MSVC 扩展）**：MSVC 给 `printf` / `sprintf` / `swprintf` 和系统的 `wsprintf` 扩展了大写 `%S` 格式符，用来在宽窄字符串之间混搭：
 
 ```cpp
-#include <windows.h>
-#include <algorithm>
-#include <string>
-#include <system_error>
+char  szA[100];
+WCHAR szW[100];
 
+sprintf(szA,  "%s",   "ANSI Str");     // 窄 -> 窄
+sprintf(szA,  "%S",   L"Unicode Str"); // 宽 -> 窄（自动转换）
+swprintf(szW, 100, L"%s", L"Unicode Str"); // 宽 -> 宽（现行标准 swprintf 需传入容量）
+swprintf(szW, 100, L"%S", "ANSI Str");     // 窄 -> 宽（自动转换）
+```
+
+### 3. 二进制资源中的字符串
+
+资源编译器把 `.rc` 文件里的字符串表、对话框模板、菜单等编译进二进制资源后，**里面的文本永远以 Unicode 形式存储**。
+
+如果你的程序没有定义 `UNICODE`，调用 `LoadString` 实际走的是 `LoadStringA`：系统先从资源里读出 Unicode 字符串，在内部转换成 ANSI 后再拷贝进你的缓冲区。如果程序本身就是 Unicode 版，就直接免去了这层转换。
+
+### 4. 检测文件编码：`IsTextUnicode`
+
+纯文本文件本身没有强制的格式头（比如记事本保存文件时可选 ANSI、Unicode、Unicode big endian、UTF-8）。如果打开一个未知文本文件，想判断里面是不是 UTF-16 Unicode，可以调用 `IsTextUnicode`：
+
+```cpp
+BOOL IsTextUnicode(
+    CONST VOID* pvBuffer, // 待检测缓冲区（因为未知编码，所以用 void*）
+    int         cb,       // 缓冲区字节数（越多越准，不必是整个文件）
+    LPINT       pResult   // 传入要执行的测试标志掩码，返回时写入各项测试结果；传 NULL 表示全测
+);
+```
+
+- 返回 `TRUE` 表示函数认为缓冲区里是 Unicode 文本，否则返回 `FALSE`。（原书把原型返回值错印成了 `DWORD`，实际 SDK 声明为 `BOOL`。）
+- **局限性**：`IsTextUnicode` 本质上是靠统计学和启发式规则去“猜”的，**并不保证 100% 准确**（著名的记事本“Bush hid the facts”乱码 Bug 就是它猜错导致的）。实际工程里应该优先检查 BOM 头或依据明确的协议/文件格式来决定编码，统计检测只适合兜底。
+
+---
+
+## 五、在多字节与 Unicode 之间转换
+
+当程序不可避免地要和外部协议、文件、老旧第三方库打交道时，就需要在多字节（ANSI 代码页或 UTF-8）与宽字符（UTF-16）之间做显式转换。Windows 提供了两个核心 API：
+
+```cpp
+int MultiByteToWideChar(
+    UINT   uCodePage,       // 源字节串的代码页（如 CP_ACP、CP_UTF8）
+    DWORD  dwFlags,         // 转换标志（一般传 0，UTF-8 严格校验可传 MB_ERR_INVALID_CHARS）
+    PCSTR  pMultiByteStr,   // 源多字节字符串
+    int    cbMultiByte,     // 源字符串字节数；传 -1 自动计算长度（包含结尾 NUL）
+    PWSTR  pWideCharStr,    // 目标宽字符串缓冲区；传 NULL 用于查询所需大小
+    int    cchWideChar      // 目标缓冲区容量（单位：WCHAR 字符数）；传 0 表示仅查询大小
+);
+
+int WideCharToMultiByte(
+    UINT   uCodePage,        // 目标字节串的代码页
+    DWORD  dwFlags,          // 转换标志（一般传 0）
+    PCWSTR pWideCharStr,     // 源宽字符串
+    int    cchWideChar,      // 源字符串字符数；传 -1 自动计算长度（包含结尾 NUL）
+    PSTR   pMultiByteStr,    // 目标多字节缓冲区；传 NULL 用于查询所需大小
+    int    cbMultiByte,      // 目标缓冲区容量（单位：字节数）；传 0 表示仅查询大小
+    PCSTR  pDefaultChar,     // 无法映射字符时的替换字符，传 NULL 使用系统默认字符（通常是 '?'）
+    PBOOL  pfUsedDefaultChar // 输出参数：只要有至少一个字符用了默认替换，就设为 TRUE；不需要可传 NULL
+);
+```
+
+两个接口有几个特别容易踩的坑：
+1. **单位不要搞混**：`MultiByteToWideChar` 输入按**字节**算、输出和返回值按 **`WCHAR` 码元数**算；`WideCharToMultiByte` 正好反过来，输入按 **`WCHAR` 码元数**算、输出和返回值按**字节**算。
+2. **`-1` 的含义**：输入长度传 `-1` 时，函数会把结尾的 `NUL` 也一起算进去并转换；如果传的是明确的正整数长度且不包含 `NUL`，函数转换后也不会帮你补 `NUL`。
+3. **默认替换字符 `?` 的风险**：宽转窄时如果目标代码页里根本没有某个字符，`WideCharToMultiByte` 默认会把它替换成问号 `?`。**如果转换结果被当成文件名来用，`?` 是通配符，会引发非常危险的误操作！** 对 `CP_UTF8` 来说不存在无法表示的字符，调用时 `pDefaultChar` 和 `pfUsedDefaultChar` 必须都传 `NULL`，否则函数会直接失败。
+
+### 1. 标准两步调用模式
+
+因为转换前不知道目标缓冲区要开多大，这两个函数都采用经典的“先问大小、再分配、再转换”流程：
+
+```mermaid
+flowchart TD
+    S1["第 1 步：调用 MultiByteToWideChar(..., NULL, 0) 查询所需 WCHAR 数"] --> S2{"返回值 == 0 ?"}
+    S2 -->|"是"| ERR1["调用失败，立即用 GetLastError() 处理错误"]
+    S2 -->|"否"| S3["第 2 步：按 返回值 * sizeof(WCHAR) 分配内存"]
+    S3 --> S4["第 3 步：再次调用 MultiByteToWideChar(..., pBuf, cchWide)"]
+    S4 --> S5{"返回值 == 0 ?"}
+    S5 -->|"是"| ERR2["释放内存并处理错误"]
+    S5 -->|"否"| S6["第 4 步：使用转换后的宽字符串"]
+    S6 --> S7["第 5 步：释放宽字符串缓冲区"]
+```
+
+### 2. 实战：DLL 同时导出 A/W 版本的套路
+
+如果你在写一个对外提供服务的 DLL，标准做法是同时导出 `FooW` 和 `FooA` 两个函数，头文件里用 `#ifdef UNICODE` 把 `Foo` 映射到对应版本。**核心业务逻辑只写在 `FooW` 里，`FooA` 只负责把 ANSI 参数转成 Unicode 交给 `FooW`，必要时再把结果转回 ANSI**。
+
+原书用字符串反转函数 `StringReverseW` / `StringReverseA` 演示了这个套路：
+
+```cpp
+// 核心实现：只写一份 Unicode 版本
+BOOL StringReverseW(PWSTR pWideCharStr) {
+    if (pWideCharStr == NULL || *pWideCharStr == L'\0') {
+        return TRUE;
+    }
+    PWSTR pEndOfStr = pWideCharStr + wcslen(pWideCharStr) - 1;
+    while (pWideCharStr < pEndOfStr) {
+        wchar_t cCharT = *pWideCharStr;
+        *pWideCharStr  = *pEndOfStr;
+        *pEndOfStr     = cCharT;
+        pWideCharStr++;
+        pEndOfStr--;
+    }
+    return TRUE;
+}
+
+// 兼容包装：ANSI -> Unicode -> 委托给 StringReverseW -> Unicode -> ANSI
+BOOL StringReverseA(PSTR pMultiByteStr) {
+    int nLenOfWideCharStr = MultiByteToWideChar(CP_ACP, 0, pMultiByteStr, -1, NULL, 0);
+    if (nLenOfWideCharStr == 0) return FALSE;
+
+    // 注意：必须乘以 sizeof(WCHAR)
+    PWSTR pWideCharStr = (PWSTR)HeapAlloc(GetProcessHeap(), 0, nLenOfWideCharStr * sizeof(WCHAR));
+    if (pWideCharStr == NULL) return FALSE;
+
+    BOOL fOk = FALSE;
+    if (MultiByteToWideChar(CP_ACP, 0, pMultiByteStr, -1, pWideCharStr, nLenOfWideCharStr) > 0) {
+        fOk = StringReverseW(pWideCharStr);
+        if (fOk) {
+            // 原书这里传的是 strlen(pMultiByteStr)，漏掉了结尾 NUL 的 1 字节！
+            // 正确写法应包含结尾 NUL（+ 1）并检查返回值
+            int cbBuf = (int)strlen(pMultiByteStr) + 1;
+            fOk = (WideCharToMultiByte(CP_ACP, 0, pWideCharStr, -1,
+                                       pMultiByteStr, cbBuf, NULL, NULL) > 0);
+        }
+    }
+
+    HeapFree(GetProcessHeap(), 0, pWideCharStr);
+    return fOk;
+}
+```
+
+> **顺手避开原书示例里的几个小坑：**
+> 1. 原书 `StringReverseW` 没判空串，传入 `L""` 时 `wcslen(...) - 1` 会让 `pEndOfStr` 指向数组起点之前（上面代码已加上空串守卫）。
+> 2. 原书 `StringReverseA` 回写时把 `cbMultiByte` 传成了 `strlen(pMultiByteStr)`，但源长度传的是 `-1`（包含结尾 NUL），缓冲区刚好少 1 字节，导致转换失败返回 `ERROR_INSUFFICIENT_BUFFER`（上面代码已修正为 `+ 1` 并补齐错误检查）。
+> 3. 如果字符串包含 UTF-16 代理对（比如 Emoji），逐个交换 `wchar_t` 会把高低代理颠倒破坏编码；现代 C++ 如果需要按码点安全反转 UTF-8 字符串，可以借助 `std::wstring` 管理临时缓冲，反转后再把颠倒的代理对两两换回：
+
+```cpp
 std::string ReverseUtf8ByCodePoint(PCSTR input) {
-    const int cch = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-                                       input, -1, nullptr, 0);
-    if (cch == 0) {
-        throw std::system_error(GetLastError(), std::system_category(),
-                                "MultiByteToWideChar size");
-    }
+    int cch = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, input, -1, nullptr, 0);
+    if (cch == 0) return {};
+
     std::wstring wide(cch, L'\0');
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-                            input, -1, wide.data(), cch) == 0) {
-        throw std::system_error(GetLastError(), std::system_category(),
-                                "MultiByteToWideChar convert");
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, input, -1, wide.data(), cch) == 0) {
+        return {};
     }
 
-    // Keep the NUL in place. Restore surrogate order after reversing the units.
+    // 保留末尾 NUL 不动，先按码元整体反转，再把被颠倒的代理对换回原序
     auto end = wide.end() - 1;
     std::reverse(wide.begin(), end);
     for (auto it = wide.begin(); it != end; ++it) {
-        if (IS_LOW_SURROGATE(*it)) {
+        if (IS_LOW_SURROGATE(*it) && (it + 1) != end) {
             std::iter_swap(it, it + 1);
             ++it;
         }
     }
 
-    const int cb = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
-                                       wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (cb == 0) {
-        throw std::system_error(GetLastError(), std::system_category(),
-                                "WideCharToMultiByte size");
-    }
+    int cb = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                                 wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (cb == 0) return {};
+
     std::string output(cb, '\0');
-    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.c_str(), -1,
-                            output.data(), cb, nullptr, nullptr) == 0) {
-        throw std::system_error(GetLastError(), std::system_category(),
-                                "WideCharToMultiByte convert");
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                            wide.c_str(), -1, output.data(), cb, nullptr, nullptr) == 0) {
+        return {};
     }
-    output.pop_back();  // Exclude the converted NUL from the logical string length.
+    output.pop_back(); // 去掉多余的结尾 NUL
     return output;
 }
 ```
-
-严格解码保证输入所产生的代理码元成对出现。按码元反转后，每个低代理码元后都紧接着原来的高代理码元，将两者交换即可恢复码点内部顺序。示例只按码点反转，组合重音和连字所依赖的字符组合可能改变。已知字节串编码时，应选对应代码页。Windows 10 1903 起可通过清单为进程设置 UTF-8 代码页，GDI 仍使用活动系统代码页。旧代码页若支持 `WC_NO_BEST_FIT_CHARS`，可配合 `lpUsedDefaultChar` 诊断有损转换。`CP_UTF8` 则要求宽转窄的两个默认字符参数都传 `NULL`。 [Microsoft Learn：`MultiByteToWideChar`](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-multibytetowidechar) · [`WideCharToMultiByte`](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte) · [Windows UTF-8 代码页](https://learn.microsoft.com/en-us/windows/apps/design/globalizing/use-utf8-code-page)
-
-改写示例已在本机用 Visual Studio 2019 的 MSVC 以 C++17 编译并运行，x86 和 x64 均通过空串、ASCII、基本多文种平面文本、单个或相邻的补充字符、组合重音及非法 UTF-8 共 7 项检查。
-
-## 本章小结
-
-遇到一个字符串，先确定它服从哪种编码、长度以字节还是码元计、由谁持有和释放缓冲区。遇到 A/W 兼容边界，把一次完整转换留在边界，检查查询与实际转换的结果，并在写入前分清源长度、目标容量和终止符占用。对人可见的排序、大小写和显示字符，再按区域规则及文本边界选择操作。
-
-## 待核对事项
-
-**本地 PDF 的中文印本版次。** 目录名标为第 5 版，但本地第二章题名为《Unicode》，正文平台背景和结构与第四版相符。清华大学出版社第 5 版中文目录将第二章列为《字符和字符串处理》，微软出版社英文第五版的章节结构也不同。所附章节没有版权页，若需确认中文译本及印次，可对照实体书或电子书版权页。 [清华大学出版社第 5 版目录](https://www.tup.tsinghua.edu.cn/booksCenter/book_09722101.html) · [Microsoft Press 第 5 版样章](https://ptgmedia.pearsoncmg.com/images/9780735663770/samplepages/9780735663770.pdf) · [Microsoft Press 第 4 版发行公告](https://news.microsoft.com/source/2000/02/17/microsoft-press-announces-complete-line-of-learning-and-reference-solutions-for-microsoft-windows-2000/)
