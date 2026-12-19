@@ -328,7 +328,7 @@ mjx-container[display="true"] + br {
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">更新于</span>
-                <time title="修改时间：2026-12-11 16:23:06" itemprop="dateModified" datetime="2026-12-11T16:23:06+08:00">2026-12-11</time>
+                <time title="修改时间：2026-12-13 22:54:43" itemprop="dateModified" datetime="2026-12-13T22:54:43+08:00">2026-12-13</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -346,7 +346,7 @@ mjx-container[display="true"] + br {
                 <i class="far fa-file-word"></i>
               </span>
                 <span class="post-meta-item-text">本文字数：</span>
-              <span>107</span>
+              <span>1.3k</span>
             </span>
 
         </div>
@@ -358,15 +358,59 @@ mjx-container[display="true"] + br {
     <div class="post-body" itemprop="articleBody">
 
       
-          <h1 id="github使用">github使用</h1>
-<h2 id="注册">注册</h2>
-<p><a target="_blank" rel="noopener" href="https://github.com/">Github官网</a>上注册账号(Sign
-up)。注册时需要使用邮箱，本地配置时也需要邮箱账户，后续的git信息就会通过邮箱发送给用户。</p>
-<h2 id="配置公私钥">配置公私钥</h2>
-<p>  git常常使用ssh协议进行传输，需要配置公钥和私钥。</p>
+          <h1 id="安装git">安装Git</h1>
+<h2 id="windows安装git">Windows安装Git</h2>
+<p>  打开 <a
+target="_blank" rel="noopener" href="https://git-scm.com/">https://git-scm.com/</a>，点击<kbd>Install
+for Windows</kbd>，再点击<kbd>Click here to
+download</kbd>就会开始下载了。下载完成后打开，一路点击Next就可以了。</p>
+<p> 安装完成后，打开开始菜单，搜索“Git
+Bash”后打开，在命令行面板中输入“git
+--version”，如果能展示git版本，则证明安装成功了。</p>
+<h2 id="macos安装git">MacOS安装Git</h2>
+<p> MacOS可以先打开系统终端，输入"git
+--version"看看是否已经安装成功了。git是个很常用的软件，很多软件都会依赖它，很可能在安装别的软件的时候顺带就装上了。</p>
+<p> 如果机器的终端并没有现实git版本，反而是输出信息，说要安装xcode命令行开发者工具之后才能够使用Git，与此同时Dock栏中会多出一个下载图标，点击后会提示下载命令行开发者工具。这个命令行开发者工具就是苹果搞的一整套开发工具，里面除了Git之外还包含编译器，调试工具等，大部分都是软件开发必备的，建议按照提示把一整套全家桶全部安装上去。</p>
+<h1 id="存档与回滚">存档与回滚</h1>
+<h2 id="仓库初始化">仓库初始化</h2>
+<p>  我们本地的项目仓库，如果想要纳入git管理，需要初始化我们的仓库</p>
+<ul>
+<li>用cd命令进入项目目录，执行'git
+init'初始化仓库，初始化后当前项目就具备用Git管理的能力了；</li>
+<li>初始化会生成隐藏的 .git文件夹，存储所有Git相关数据；</li>
+<li>执行'git status'可以查看仓库当前状态、识别未跟踪文件（Untracked
+files）;</li>
+</ul>
+<h2 id="核心区域概念">核心区域概念</h2>
+<ul>
+<li>工作区：用户自行编辑的项目文件所在区域；</li>
+<li>.git文件夹：
+<ul>
+<li>暂存区：临时存放待提交内容的区域；</li>
+<li>提交历史：存储所有已经提交版本(commit)的区域；</li>
+</ul></li>
+</ul>
+<h2 id="commit提交流程">commit提交流程</h2>
+<p>在git中，每次提交都叫一次commit。</p>
 <ol type="1">
-<li></li>
+<li>'git
+add'命令把工作区中的文件保存到暂存区中，暂存不去支持逐个挑选待提交文件，可一次添加多个文件；</li>
+<li>'git
+commit'命令可以将暂存区中的内容生成一个版本，打个包放入提交历史，生成提交历史时需要提交人的名字和邮箱，需要提前配置；可以通过"git
+commit -m '一些信息' "来说明一些提交信息；</li>
+<li>'git log'可以查看提交历史，每个commit都有唯一编号；</li>
 </ol>
+<p>  可以看到，git并不是直接生成的提交历史，而是先放入暂存区中。暂存区可以让我们一点一点挑出下一次要commit的内容。当我们修改的文件非常多的时候，这个操作会很有必要，可以让我们的所有东西都准备好后统一提交。</p>
+<h2 id="不同场景下的回滚操作">不同场景下的回滚操作</h2>
+<h3 id="改动仅仅在工作区">改动仅仅在工作区</h3>
+<figure class="highlight bat"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"># 回滚单个文件</span><br><span class="line">git <span class="built_in">restore</span> &lt;文件&gt;</span><br><span class="line"></span><br><span class="line"># 回滚多个文件</span><br><span class="line">git <span class="built_in">restore</span> &lt;文件<span class="number">1</span>&gt; &lt;文件<span class="number">2</span>&gt;</span><br><span class="line"></span><br><span class="line"># 回滚全部文件</span><br><span class="line">git <span class="built_in">restore</span> .</span><br></pre></td></tr></table></figure>
+<h3 id="改动已经进入暂存区">改动已经进入暂存区</h3>
+<p>如果我们的文件已经进入暂存区，想要回滚的话，需要先把文件从暂存区中拿出来，然后再撤销工作区中的改动。</p>
+<figure class="highlight bat"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"># 把文件从暂存区中去掉</span><br><span class="line">git <span class="built_in">restore</span> --staged &lt;file&gt;</span><br><span class="line"></span><br><span class="line"># 把所有文件都从暂存区中去掉</span><br><span class="line">git <span class="built_in">restore</span> --staged .</span><br></pre></td></tr></table></figure>
+<h3 id="改动已经commit">改动已经commit</h3>
+<p>以最新的commit为例子。在Git中，HEAD代表提交历史里面最新的commit，我们需要把HEAD从提交历史里面删除。</p>
+<h1 id="分支与合并">分支与合并</h1>
+<h1 id="github">GitHub</h1>
 
       
     </div>
@@ -2150,7 +2194,7 @@ C的某些特色，例如asm或者typeof关键字</td>
       <i class="fa fa-chart-area"></i>
     </span>
       <span class="post-meta-item-text">站点总字数：</span>
-    <span title="站点总字数">213k</span>
+    <span title="站点总字数">216k</span>
 </div>
 
 <!--
